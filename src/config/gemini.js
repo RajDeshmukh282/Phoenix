@@ -4,7 +4,7 @@ import { GoogleGenerativeAI, HarmCategory, HarmBlockThreshold } from "@google/ge
 const MODEL_NAME = "gemini-1.5-flash";
 const API_KEY = import.meta.env.VITE_APP_GEMINI_API_KEY;
 
-async function runChat(prompt) {
+async function runChat(prompt, history = []) {
   const genAI = new GoogleGenerativeAI(API_KEY);
   const model = genAI.getGenerativeModel({ model: MODEL_NAME });
 
@@ -37,7 +37,7 @@ async function runChat(prompt) {
   const chat = model.startChat({
     generationConfig,
     safetySettings,
-    history: [],
+    history: history,
   });
 
   const result = await chat.sendMessage(prompt); // Replace with actual input
