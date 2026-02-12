@@ -16,7 +16,9 @@ const ContextProvider = (props) => {
     if (savedSessions) {
       try {
         const parsed = JSON.parse(savedSessions);
-        setSessions(parsed);
+        if (Array.isArray(parsed)) {
+            setSessions(parsed);
+        }
       } catch (e) {
         console.error("Failed to parse saved sessions", e);
       }
@@ -75,7 +77,19 @@ const ContextProvider = (props) => {
     } else {
       // Find existing session to get history
       const existingSession = sessions.find(s => s.id === currentId);
-      historyForApi = existingSession ? existingSession.messages : [];
+      if (existingSession) {
+          // Sanitize history: ensure it alternates correctly and ends with model response
+          let validHistory = [];
+          for (let i = 0; i < existingSession.messages.length - 1; i+=2) {
+              if (existingSession.messages[i].role === 'user' && existingSession.messages[i+1]?.role === 'model') {
+                  validHistory.push(existingSession.messages[i]);
+                  validHistory.push(existingSession.messages[i+1]);
+              }
+          }
+          historyForApi = validHistory;
+      } else {
+          historyForApi = [];
+      }
 
       setSessions((prev) =>
         prev.map((session) =>
@@ -107,10 +121,6 @@ const ContextProvider = (props) => {
         await delayWords(wordArray);
 
         // Add Model Message to Session
-        // We store the RAW response in history, but we could also store the formatted one for display
-        // to avoid re-formatting every render.
-        // Let's store raw. We can format in Main.jsx.
-
         const modelMessage = { role: 'model', parts: [{ text: response }] };
 
         setSessions((prev) =>
@@ -123,7 +133,18 @@ const ContextProvider = (props) => {
 
     } catch (error) {
         console.error("Error:", error);
-        setresultdata("❌ Failed to get response.");
+        const errorText = "❌ Failed to get response. (Check API Key or Network)";
+        setresultdata(errorText);
+
+        // Add Error Message to Session so it persists
+        const errorMessage = { role: 'model', parts: [{ text: errorText }] };
+        setSessions((prev) =>
+          prev.map((session) =>
+            session.id === currentId
+              ? { ...session, messages: [...session.messages, errorMessage] }
+              : session
+          )
+        );
     } finally {
         setloading(false);
     }
