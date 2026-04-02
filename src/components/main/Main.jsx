@@ -1,4 +1,4 @@
-import React, { useContext } from "react";
+import React, { useContext, useEffect, useRef } from "react";
 import "./Main.css";
 import { assets } from "../../assets/assets";
 import { context } from "../../context/context";
@@ -7,17 +7,35 @@ const Main = () => {
   const {
     input,
     setinput,
-    recentprompts,
-    showresult,
-    loading,  
-    resultdata,
     onsent,
+    sessions,
+    sessionId,
+    loading,
+    resultdata,
   } = useContext(context);
+
+  const bottomRef = useRef(null);
+
+  const currentSession = sessions.find((s) => s.id === sessionId);
+
+  useEffect(() => {
+    if (bottomRef.current) {
+        bottomRef.current.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [currentSession, resultdata, loading]);
 
   const handleKeyDown = (e) => {
     if (e.key === "Enter" && input.trim()) {
       onsent();
     }
+  };
+
+  const formatText = (text) => {
+    if (!text) return "";
+    return text.split("**")
+      .map((seg, i) => (i % 2 === 1 ? `<b>${seg}</b>` : seg))
+      .join("")
+      .split("*").join("<br>");
   };
 
   return (
@@ -28,11 +46,11 @@ const Main = () => {
       </div>
 
       <div className="main-container">
-        {!showresult ? (
+        {(!currentSession || currentSession.messages.length === 0) ? (
           <>
             <div className="greet">
               <p>
-                <span>Hello, Raj</span>
+                <span>Hello, User</span>
               </p>
               <p>What can I spark for you today?</p>
             </div>
@@ -44,7 +62,7 @@ const Main = () => {
                 ["What can I build with AI?", assets.message_icon],
                 ["Show me how Phoenix codes", assets.code_icon],
               ].map(([text, icon], i) => (
-                <div className="card" key={i}>
+                <div className="card" key={i} onClick={() => onsent(text)}>
                   <p>{text}</p>
                   <img src={icon} alt="icon" />
                 </div>
@@ -53,22 +71,37 @@ const Main = () => {
           </>
         ) : (
           <div className="result">
-            <div className="result-title">
-              <img src={assets.user_icon} alt="" />
-              <p>{recentprompts}</p>
-            </div>
-            <div className="result-data">
-  <img src={assets.gemini_icon} alt="gemini" />
-  {loading ? (
-    <div className="gemini-loader">
-      <span></span>
-      <span></span>
-      <span></span>
-    </div>
-  ) : (
-    <p dangerouslySetInnerHTML={{ __html: resultdata }}></p>
-  )}
-</div>
+            {currentSession.messages.map((msg, index) => {
+                if (msg.role === 'user') {
+                    return (
+                        <div className="result-title" key={index}>
+                            <img src={assets.user_icon} alt="user" />
+                            <p>{msg.parts[0].text}</p>
+                        </div>
+                    );
+                } else {
+                     return (
+                        <div className="result-data" key={index}>
+                            <img src={assets.gemini_icon} alt="gemini" />
+                            <p dangerouslySetInnerHTML={{ __html: formatText(msg.parts[0].text) }}></p>
+                        </div>
+                    );
+                }
+            })}
+
+             {loading && (
+                 <div className="result-data">
+                    <img src={assets.gemini_icon} alt="gemini" />
+                    {resultdata ? (
+                        <p dangerouslySetInnerHTML={{ __html: resultdata }}></p>
+                    ) : (
+                        <div className="gemini-loader">
+                            <span></span><span></span><span></span>
+                        </div>
+                    )}
+                 </div>
+            )}
+            <div ref={bottomRef}></div>
           </div>
         )}
 

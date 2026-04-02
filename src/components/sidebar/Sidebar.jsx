@@ -6,12 +6,7 @@ import { context } from "../../context/context";
 const Sidebar = () => {
   const [isOpen, setIsOpen] = useState(true);
   const [alertText, setAlertText] = useState("");
-  const { onsent, previousprompts, setrecentprompts, newchat } = useContext(context);
-
-  const loadPrompt = async (prompt) => {
-    setrecentprompts(prompt);
-    await onsent(prompt);
-  };
+  const { newchat, sessions, loadChat } = useContext(context);
 
   const showAlert = (text) => {
     setAlertText(text);
@@ -39,17 +34,19 @@ const Sidebar = () => {
           {isOpen && (
             <div className="recent">
               <p className="recent-title">Recent</p>
-              {previousprompts.length === 0 ? (
+              {(!sessions || sessions.length === 0) ? (
                 <p className="empty-msg">No recent prompts yet</p>
               ) : (
-                previousprompts.map((item, index) => (
+                sessions.map((item) => (
                   <div
-                    key={index}
-                    onClick={() => loadPrompt(item)}
+                    key={item.id}
+                    onClick={() => loadChat(item.id)}
                     className="recent-entry"
                   >
                     <img src={assets.message_icon} alt="msg" />
-                    <span title={item}>{item.slice(0, 18)}...</span>
+                    <span title={item.title}>
+                      {item.title}
+                    </span>
                   </div>
                 ))
               )}

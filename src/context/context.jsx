@@ -1,15 +1,36 @@
-import { createContext, useState } from "react";
+import { createContext, useState, useEffect } from "react";
 import runChat from "../config/gemini.js";
 
 export const context = createContext();
 
 const ContextProvider = (props) => {
   const [input, setinput] = useState("");
-  const [recentprompts, setrecentprompts] = useState("");
-  const [previousprompts, setpreviousprompts] = useState([]);
-  const [showresult, setshowresult] = useState(false);
   const [loading, setloading] = useState(false);
   const [resultdata, setresultdata] = useState("");
+  const [sessions, setSessions] = useState([]);
+  const [sessionId, setSessionId] = useState(null);
+
+  // Load from localStorage on mount
+  useEffect(() => {
+    const savedSessions = localStorage.getItem("chatSessions");
+    if (savedSessions) {
+      try {
+        const parsed = JSON.parse(savedSessions);
+        if (Array.isArray(parsed)) {
+            setSessions(parsed);
+        }
+      } catch (e) {
+        console.error("Failed to parse saved sessions", e);
+      }
+    }
+  }, []);
+
+  // Save to localStorage whenever sessions change
+  useEffect(() => {
+    if (sessions.length > 0) {
+      localStorage.setItem("chatSessions", JSON.stringify(sessions));
+    }
+  }, [sessions]);
 
   const delayWords = async (words) => {
     for (let i = 0; i < words.length; i++) {
@@ -19,43 +40,113 @@ const ContextProvider = (props) => {
   };
 
   const newchat = () => {
-    setinput("");
-    setresultdata("");
-    setshowresult(false);
+    setSessionId(null);
     setloading(false);
+    setresultdata("");
+  };
+
+  const loadChat = (id) => {
+    setSessionId(id);
+    setloading(false);
+    setresultdata("");
   };
 
   const onsent = async (prompt) => {
-    try {
-      setloading(true);
-      setshowresult(true);
-      setresultdata("");
+    const usedPrompt = prompt !== undefined ? prompt : input;
+    if (!usedPrompt || !usedPrompt.trim()) return;
 
-      const usedPrompt = prompt !== undefined ? prompt : input;
-      setrecentprompts(usedPrompt);
+    setresultdata("");
+    setloading(true);
+    setinput("");
 
-      setpreviousprompts((prev) =>
-        prev.includes(usedPrompt) ? prev : [...prev, usedPrompt]
+    let currentId = sessionId;
+    let historyForApi = [];
+
+    const userMessage = { role: 'user', parts: [{ text: usedPrompt }] };
+
+    if (!currentId) {
+      currentId = Date.now();
+      setSessionId(currentId);
+      const newSession = {
+        id: currentId,
+        title: usedPrompt.length > 18 ? usedPrompt.slice(0, 18) + "..." : usedPrompt,
+        messages: [userMessage]
+      };
+      setSessions((prev) => [newSession, ...prev]);
+      historyForApi = [];
+    } else {
+      // Find existing session to get history
+      const existingSession = sessions.find(s => s.id === currentId);
+      if (existingSession) {
+          // Sanitize history: ensure it alternates correctly and ends with model response
+          let validHistory = [];
+          for (let i = 0; i < existingSession.messages.length - 1; i+=2) {
+              if (existingSession.messages[i].role === 'user' && existingSession.messages[i+1]?.role === 'model') {
+                  validHistory.push(existingSession.messages[i]);
+                  validHistory.push(existingSession.messages[i+1]);
+              }
+          }
+          historyForApi = validHistory;
+      } else {
+          historyForApi = [];
+      }
+
+      setSessions((prev) =>
+        prev.map((session) =>
+          session.id === currentId
+            ? { ...session, messages: [...session.messages, userMessage] }
+            : session
+        )
       );
+    }
 
-      const response = await runChat(usedPrompt);
+    try {
+        // Map internal history to API format
+        const apiHistory = historyForApi.map(msg => ({
+            role: msg.role,
+            parts: [{ text: msg.parts[0].text }]
+        }));
 
-      // Format bold and breaks
-      const formatted = response
-        .split("**")
-        .map((seg, i) => (i % 2 === 1 ? `<b>${seg}</b>` : seg))
-        .join("")
-        .split("*").join("<br>");
+        const response = await runChat(usedPrompt, apiHistory);
 
-      const sanitized = formatted.replace(/<script.*?>.*?<\/script>/gi, "");
-      const wordArray = sanitized.split(" ");
-      delayWords(wordArray);
+        // Format for display
+        const formatted = response
+          .split("**")
+          .map((seg, i) => (i % 2 === 1 ? `<b>${seg}</b>` : seg))
+          .join("")
+          .split("*").join("<br>");
+
+        const sanitized = formatted.replace(/<script.*?>.*?<\/script>/gi, "");
+        const wordArray = sanitized.split(" ");
+        await delayWords(wordArray);
+
+        // Add Model Message to Session
+        const modelMessage = { role: 'model', parts: [{ text: response }] };
+
+        setSessions((prev) =>
+          prev.map((session) =>
+            session.id === currentId
+              ? { ...session, messages: [...session.messages, modelMessage] }
+              : session
+          )
+        );
+
     } catch (error) {
-      setresultdata("❌ Failed to get response. Try again.");
-      console.error("Error:", error);
+        console.error("Error:", error);
+        const errorText = "❌ Failed to get response. (Check API Key or Network)";
+        setresultdata(errorText);
+
+        // Add Error Message to Session so it persists
+        const errorMessage = { role: 'model', parts: [{ text: errorText }] };
+        setSessions((prev) =>
+          prev.map((session) =>
+            session.id === currentId
+              ? { ...session, messages: [...session.messages, errorMessage] }
+              : session
+          )
+        );
     } finally {
-      setloading(false);
-      setinput("");
+        setloading(false);
     }
   };
 
@@ -64,18 +155,13 @@ const ContextProvider = (props) => {
       value={{
         input,
         setinput,
-        recentprompts,
-        setrecentprompts,
-        previousprompts,
-        setpreviousprompts,
-        showresult,
-        setshowresult,
         loading,
-        setloading,
         resultdata,
-        setresultdata,
         newchat,
         onsent,
+        sessions,
+        sessionId,
+        loadChat,
       }}
     >
       {props.children}
